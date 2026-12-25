@@ -1,0 +1,13 @@
+(common_api) {
+    handle /api/* {
+        reverse_proxy server:8080
+    }
+    handle /uploads/* {
+        reverse_proxy server:8080
+    }
+    handle /webhook/* {
+        reverse_proxy server:8080
+    }
+}
+
+import caddy/mode-{$COPIET_ROUTING_MODE:path}-website-{$COPIET_ENABLE_WEBSITE:false}.caddy

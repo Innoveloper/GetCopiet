@@ -1,0 +1,12 @@
+{$COPIET_ENTERPRISE_SITE::80} {
+    import common_api
+
+    redir /store /store/ 301
+    handle /store/* {
+        reverse_proxy webStore:80
+    }
+
+    handle {
+        reverse_proxy web:80
+    }
+}

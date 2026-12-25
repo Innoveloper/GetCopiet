@@ -1,0 +1,34 @@
+{
+    on_demand_tls {
+        ask http://server:8080/api/v1/internal/domains/verify
+    }
+}
+
+(common_api) {
+    handle /api/* {
+        reverse_proxy server:8080
+    }
+    handle /uploads/* {
+        reverse_proxy server:8080
+    }
+    handle /webhook/* {
+        reverse_proxy server:8080
+    }
+}
+
+import caddy/mode-{$COPIET_ROUTING_MODE:subdomain}-website-{$COPIET_ENABLE_WEBSITE:true}.caddy
+
+# Custom Domains (Customer Portal at / + Store Dashboard at /store/*)
+https:// {
+    tls {
+        on_demand
+    }
+    import common_api
+    redir /store /store/ 301
+    handle /store/* {
+        reverse_proxy webStore:80
+    }
+    handle {
+        reverse_proxy web:80
+    }
+}

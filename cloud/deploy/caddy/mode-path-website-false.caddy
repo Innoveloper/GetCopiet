@@ -1,0 +1,17 @@
+{$COPIET_DOMAIN:copiet.innoveloper.com} {
+    import common_api
+
+    redir /store /store/ 301
+    handle /store/* {
+        reverse_proxy webStore:80
+    }
+
+    redir /admin /admin/ 301
+    handle_path /admin/* {
+        reverse_proxy webAdmin:80
+    }
+
+    handle {
+        reverse_proxy web:80
+    }
+}

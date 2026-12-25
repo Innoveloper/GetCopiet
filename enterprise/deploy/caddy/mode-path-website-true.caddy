@@ -1,0 +1,17 @@
+{$COPIET_ENTERPRISE_SITE::80} {
+    import common_api
+
+    redir /app /app/ 301
+    handle_path /app/* {
+        reverse_proxy web:80
+    }
+
+    redir /store /store/ 301
+    handle /store/* {
+        reverse_proxy webStore:80
+    }
+
+    handle {
+        reverse_proxy {$COPIET_WEBSITE_UPSTREAM:web:80}
+    }
+}

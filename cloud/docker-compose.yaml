@@ -1,0 +1,175 @@
+services:
+  database:
+    image: postgres:17-alpine
+    container_name: copietDbContainer
+    restart: always
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "${COPIET_DB_PORT:-5432}:5432"
+    volumes:
+      - copietDbVolumes:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - copietNetwork
+
+  whatsapp:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-whatsapp:${COPIET_WHATSAPP_VERSION:-${COPIET_VERSION:-release}}
+    container_name: copietWhatsappContainer
+    restart: always
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PORT=8081
+      - WHATSAPP_PORT=8081
+    volumes:
+      - copietWhatsappVolumes:/app/sessions
+    ports:
+      - "${COPIET_WHATSAPP_PORT:-7002}:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8081/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - copietNetwork
+
+  server:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-server:${COPIET_SERVER_VERSION:-${COPIET_VERSION:-release}}
+    container_name: copietKtorContainer
+    restart: always
+    depends_on:
+      database:
+        condition: service_healthy
+      whatsapp:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - copietKtorVolumes:/uploads
+    ports:
+      - "${COPIET_SERVER_PORT:-7001}:${COPIET_SERVER_CONTAINER_PORT:-8080}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:$${PORT:-8080} || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    networks:
+      - copietNetwork
+
+  web:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-web:${COPIET_CUSTOMER_WEB_VERSION:-${COPIET_WEB_VERSION:-${COPIET_VERSION:-release}}}
+    container_name: copietWebsiteContainer
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    ports:
+      - "${COPIET_WEB_PORT:-7000}:80"
+    networks:
+      - copietNetwork
+
+  webStore:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-store-web:${COPIET_STORE_WEB_VERSION:-${COPIET_VERSION:-release}}
+    container_name: copietStoreWebContainer
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    ports:
+      - "${COPIET_STORE_WEB_PORT:-7003}:80"
+    networks:
+      - copietNetwork
+
+  webAdmin:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-admin-web:${COPIET_ADMIN_WEB_VERSION:-${COPIET_VERSION:-release}}
+    container_name: copietAdminWebContainer
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    ports:
+      - "${COPIET_ADMIN_WEB_PORT:-7004}:80"
+    networks:
+      - copietNetwork
+
+  website:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-website:${COPIET_WEBSITE_VERSION:-${COPIET_VERSION:-release}}
+    container_name: copietMarketingWebsiteContainer
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:80 || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    ports:
+      - "${COPIET_WEBSITE_PORT:-7005}:80"
+    networks:
+      - copietNetwork
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: copietCloudCaddy
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+      web:
+        condition: service_started
+      webStore:
+        condition: service_started
+      webAdmin:
+        condition: service_started
+    environment:
+      - COPIET_DOMAIN=${COPIET_DOMAIN:-copiet.innoveloper.com}
+      - COPIET_ROUTING_MODE=${COPIET_ROUTING_MODE:-subdomain}
+      - COPIET_ENABLE_WEBSITE=${COPIET_ENABLE_WEBSITE:-true}
+    ports:
+      - "${COPIET_HTTP_PORT:-80}:80"
+      - "${COPIET_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy/caddy:ro
+      - copietCaddyData:/data
+      - copietCaddyConfig:/config
+    networks:
+      - copietNetwork
+
+volumes:
+  copietDbVolumes:
+  copietKtorVolumes:
+  copietWhatsappVolumes:
+  copietCaddyData:
+  copietCaddyConfig:
+
+networks:
+  copietNetwork:
+    driver: bridge

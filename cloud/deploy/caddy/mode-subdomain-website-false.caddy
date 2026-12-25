@@ -1,0 +1,24 @@
+{$COPIET_DOMAIN:copiet.innoveloper.com} {
+    import common_api
+    handle {
+        reverse_proxy web:80
+    }
+}
+
+store.{$COPIET_DOMAIN:copiet.innoveloper.com} {
+    import common_api
+    handle {
+        reverse_proxy webStore:80
+    }
+}
+
+admin.{$COPIET_DOMAIN:copiet.innoveloper.com} {
+    import common_api
+    handle {
+        reverse_proxy webAdmin:80
+    }
+}
+
+api.{$COPIET_DOMAIN:copiet.innoveloper.com} {
+    reverse_proxy server:8080
+}

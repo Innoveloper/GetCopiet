@@ -1,0 +1,17 @@
+{$COPIET_ENTERPRISE_SITE::80} {
+    import common_api
+    handle {
+        reverse_proxy web:80
+    }
+}
+
+store.{$COPIET_ENTERPRISE_SITE::80} {
+    import common_api
+    handle {
+        reverse_proxy webStore:80
+    }
+}
+
+api.{$COPIET_ENTERPRISE_SITE::80} {
+    reverse_proxy server:8080
+}

@@ -1,0 +1,219 @@
+services:
+  database:
+    image: postgres:17-alpine
+    container_name: copietDb
+    restart: always
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - copietDatabase:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - copietNetwork
+
+  whatsapp:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-whatsapp:${COPIET_WHATSAPP_VERSION:-${COPIET_VERSION:-dev}}
+    build:
+      context: ../../daemon/whatsapp
+      dockerfile: Dockerfile
+    container_name: copietWhatsapp
+    restart: always
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - PORT=8081
+      - WHATSAPP_PORT=8081
+    volumes:
+      - copietWhatsapp:/app/sessions
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget --no-verbose --tries=1 --spider http://localhost:8081/health || exit 1",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - copietNetwork
+
+  server:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-server-enterprise:${COPIET_SERVER_VERSION:-${COPIET_VERSION:-dev}}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: copietServer
+    restart: always
+    depends_on:
+      database:
+        condition: service_healthy
+      whatsapp:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - copietStorage:/uploads
+      # On Linux production hosts, uncomment the line below to bind host machine-id
+      # for 1:1 hardware license binding (omit on macOS Docker Desktop):
+      - /etc/machine-id:/etc/machine-id:ro
+    ports:
+      - "${COPIET_API_BIND_HOST:-127.0.0.1}:${COPIET_SERVER_PORT:-7001}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget --no-verbose --tries=1 --spider http://localhost:8080 || exit 1",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - copietNetwork
+
+  web:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-customer-web-enterprise:${COPIET_CUSTOMER_WEB_VERSION:-${COPIET_WEB_VERSION:-${COPIET_VERSION:-dev}}}
+    build:
+      context: ../..
+      dockerfile: app/customer/web/enterprise.Dockerfile
+    container_name: copietWeb
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "${COPIET_WEB_BIND_HOST:-127.0.0.1}:${COPIET_WEB_PORT:-7000}:80"
+    networks:
+      - copietNetwork
+
+  webStore:
+    image: ${COPIET_REGISTRY:-docker.jdbarad.duckdns.org}/copiet-web-enterprise:${COPIET_STORE_WEB_VERSION:-${COPIET_VERSION:-dev}}
+    build:
+      context: ../..
+      dockerfile: app/store/web/enterprise.Dockerfile
+    container_name: copietStoreWeb
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    ports:
+      - "${COPIET_STORE_WEB_BIND_HOST:-127.0.0.1}:${COPIET_STORE_WEB_PORT:-7003}:80"
+    networks:
+      - copietNetwork
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: copietCaddy
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+      web:
+        condition: service_started
+      webStore:
+        condition: service_started
+    environment:
+      - COPIET_ENTERPRISE_SITE=${COPIET_ENTERPRISE_SITE:-:80}
+      - COPIET_ROUTING_MODE=${COPIET_ROUTING_MODE:-path}
+      - COPIET_ENABLE_WEBSITE=${COPIET_ENABLE_WEBSITE:-false}
+      - COPIET_WEBSITE_UPSTREAM=${COPIET_WEBSITE_UPSTREAM:-web:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/caddy:/etc/caddy/caddy:ro
+      - copietCaddyData:/data
+      - copietCaddyConfig:/config
+    networks:
+      - copietNetwork
+
+  backup:
+    image: postgres:17-alpine
+    container_name: copietBackup
+    profiles: ["auto-backup"]
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-14}
+      - BACKUP_CRON_SCHEDULE=${BACKUP_CRON_SCHEDULE:-0 2 * * *}
+    volumes:
+      - ${BACKUP_DIR:-./backups}:/backups
+      - copietStorage:/backup-sources/uploads:ro
+      - copietWhatsapp:/backup-sources/whatsapp-sessions:ro
+      - copietCaddyData:/backup-sources/caddy-data:ro
+      - copietCaddyConfig:/backup-sources/caddy-config:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        cat <<'EOF' > /usr/local/bin/run-backup.sh
+        #!/bin/sh
+        set -eu
+        TIMESTAMP=$$(date +%Y%m%d-%H%M%S)
+        WORK_DIR="/tmp/copiet-backup-$${TIMESTAMP}"
+        ARCHIVE="/backups/copiet-backup-$${TIMESTAMP}.tar.gz"
+        mkdir -p "$${WORK_DIR}" /backups
+        PGPASSWORD="$${POSTGRES_PASSWORD}" pg_dump -h database -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}" -Fc -f "$${WORK_DIR}/database.dump"
+        cp -a /backup-sources/uploads "$${WORK_DIR}/uploads"
+        cp -a /backup-sources/whatsapp-sessions "$${WORK_DIR}/whatsapp-sessions"
+        cp -a /backup-sources/caddy-data "$${WORK_DIR}/caddy-data"
+        cp -a /backup-sources/caddy-config "$${WORK_DIR}/caddy-config"
+        {
+          echo "timestamp=$${TIMESTAMP}"
+          echo "database=$${POSTGRES_DB}"
+          echo "components=database,uploads,whatsapp-sessions,caddy-data,caddy-config"
+        } > "$${WORK_DIR}/manifest.txt"
+        tar -czf "$${ARCHIVE}" -C "$${WORK_DIR}" .
+        rm -rf "$${WORK_DIR}"
+        find /backups -name 'copiet-backup-*.tar.gz' -type f -mtime +"$${BACKUP_RETENTION_DAYS:-14}" -delete
+        echo "[auto-backup] Created $${ARCHIVE}"
+        EOF
+        chmod +x /usr/local/bin/run-backup.sh
+        echo "$${BACKUP_CRON_SCHEDULE:-0 2 * * *} /usr/local/bin/run-backup.sh >> /proc/1/fd/1 2>> /proc/1/fd/2" > /etc/crontabs/root
+        exec crond -f -l 2
+    networks:
+      - copietNetwork
+
+  updater:
+    image: node:22-alpine
+    container_name: copietUpdater
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      - COPIET_UPDATER_PORT=8090
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - .:/workspace
+    working_dir: /workspace
+    command: >
+      sh -c "apk add --no-cache bash docker-cli docker-cli-compose &&
+      exec node /workspace/deploy/updater-server.mjs"
+    networks:
+      - copietNetwork
+
+volumes:
+  copietDatabase:
+  copietStorage:
+  copietWhatsapp:
+  copietCaddyData:
+  copietCaddyConfig:
+
+networks:
+  copietNetwork:
+    driver: bridge

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Get Copiet — Self-Hosted &amp; Cloud Installer</title>
+  <style>
+    :root { --bg: #0b0e14; --card: #121722; --border: #1f2937; --text: #f9fafb; --muted: #9ca3af; --accent: #3b82f6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; align-items: center; justify-content: center; padding: 24px; }
+    .card { max-width: 720px; width: 100%; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 32px; }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    p { margin: 0 0 24px; color: var(--muted); line-height: 1.5; }
+    h2 { font-size: 14px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 20px 0 8px; }
+    pre { margin: 0; padding: 14px 16px; background: #070a0f; border: 1px solid var(--border); border-radius: 10px; overflow-x: auto; font-size: 14px; color: #e5e7eb; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .note { margin-top: 24px; font-size: 13px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Install Copiet</h1>
+    <p>Single-command setup for Copiet Cloud and Copiet Enterprise with automatic Docker, Caddy, port-conflict, and license verification.</p>
+
+    <h2>Linux / macOS / WSL</h2>
+    <pre><code>curl -fsSL https://get.copiet.com/install.sh | sh</code></pre>
+
+    <h2>Windows (PowerShell)</h2>
+    <pre><code>irm https://get.copiet.com/install.ps1 | iex</code></pre>
+
+    <p class="note">Non-interactive flags supported: <code>--mode enterprise --license-key ... --domain ... --routing-mode path --with-website false --yes</code></p>
+  </main>
+</body>
+</html>
