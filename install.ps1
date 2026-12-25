@@ -25,8 +25,54 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-function Write-Log($Msg)  { Write-Host "[copiet] $Msg" -ForegroundColor Cyan }
-function Write-Warn($Msg) { Write-Host "[warn] $Msg" -ForegroundColor Yellow }
+function Write-Log($Msg)  { Write-Host "[copiet] " -ForegroundColor Blue -NoNewline; Write-Host $Msg }
+function Write-Ok($Msg)   { Write-Host "[  ok  ] " -ForegroundColor Green -NoNewline; Write-Host $Msg }
+function Write-Warn($Msg) { Write-Host "[ warn ] " -ForegroundColor Yellow -NoNewline; Write-Host $Msg }
+function Write-Step($Num, $Msg) { Write-Host "`n==> [$Num] $Msg" -ForegroundColor Cyan }
+
+function Show-Banner {
+    Write-Host "`n╭──────────────────────────────────────────────────────────╮" -ForegroundColor Cyan
+    Write-Host "│  " -ForegroundColor Cyan -NoNewline
+    Write-Host "Copiet CLI" -ForegroundColor White -NoNewline
+    Write-Host "  — Server Setup & Deployment                " -ForegroundColor Gray -NoNewline
+    Write-Host "│" -ForegroundColor Cyan
+    Write-Host "│  Target: $InstallDir" -ForegroundColor DarkGray
+    Write-Host "╰──────────────────────────────────────────────────────────╯" -ForegroundColor Cyan
+}
+
+function Read-Menu($Title, [int]$DefaultIndex, [array]$Options) {
+    if ($Yes) { return $Options[$DefaultIndex - 1].Value }
+    $selected = $DefaultIndex - 1
+    Write-Host "`n? " -ForegroundColor Cyan -NoNewline
+    Write-Host "$Title " -ForegroundColor White -NoNewline
+    Write-Host "(Use ↑/↓ arrows, Enter to confirm)" -ForegroundColor DarkGray
+
+    function Draw-Options {
+        for ($i = 0; $i -lt $Options.Count; $i++) {
+            if ($i -eq $selected) {
+                Write-Host "  ❯ $($Options[$i].Label)" -ForegroundColor Cyan
+            } else {
+                Write-Host "    $($Options[$i].Label)" -ForegroundColor DarkGray
+            }
+        }
+    }
+
+    Draw-Options
+    while ($true) {
+        $key = [Console]::ReadKey($true)
+        if ($key.Key -eq [ConsoleKey]::UpArrow) {
+            $selected = ($selected - 1 + $Options.Count) % $Options.Count
+        } elseif ($key.Key -eq [ConsoleKey]::DownArrow) {
+            $selected = ($selected + 1) % $Options.Count
+        } elseif ($key.Key -eq [ConsoleKey]::Enter) {
+            return $Options[$selected].Value
+        } else {
+            continue
+        }
+        [Console]::SetCursorPosition(0, [Console]::CursorTop - $Options.Count)
+        Draw-Options
+    }
+}
 
 function Read-Prompt($Text, $Default = "") {
     if ($Yes) { return $Default }
@@ -80,6 +126,8 @@ function Get-HostFingerprint {
     return ([System.BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant()
 }
 
+Show-Banner
+Write-Step "1/5" "Checking Docker & prerequisites"
 if (-not $DryRun) {
     if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
         if (Get-Command winget -ErrorAction SilentlyContinue) {
@@ -91,7 +139,13 @@ if (-not $DryRun) {
     }
 }
 
-if (-not $Mode) { $Mode = Read-Prompt "Select mode (cloud / enterprise)" "enterprise" }
+Write-Step "2/5" "Selecting deployment mode & license"
+if (-not $Mode) {
+    $Mode = Read-Menu "Deployment Mode" 1 @(
+        @{ Value = "enterprise"; Label = "Copiet Enterprise (Self-hosted single store + license key)" },
+        @{ Value = "cloud";      Label = "Copiet Cloud (Multi-tenant SaaS + Super Admin)" }
+    )
+}
 $Mode = $Mode.ToLowerInvariant()
 if ($Mode -notin @("cloud", "enterprise")) { throw "Invalid mode '$Mode'. Use 'cloud' or 'enterprise'." }
 
@@ -108,13 +162,24 @@ if ($Mode -eq "enterprise") {
     }
 }
 
-$defaultDomain  = if ($Mode -eq "cloud") { "copiet.innoveloper.com" } else { ":80" }
-$defaultRouting = if ($Mode -eq "cloud") { "subdomain" } else { "path" }
-$defaultWeb     = if ($Mode -eq "cloud") { "true" } else { "false" }
+Write-Step "3/5" "Configuring domain, routing & marketing website"
+$defaultDomain     = if ($Mode -eq "cloud") { "copiet.innoveloper.com" } else { ":80" }
+$defaultRoutingIdx = if ($Mode -eq "cloud") { 1 } else { 2 }
+$defaultWebIdx     = if ($Mode -eq "cloud") { 1 } else { 2 }
 
-if (-not $Domain)      { $Domain      = Read-Prompt "Domain (or ':80' for IP/LAN-only HTTP)" $defaultDomain }
-if (-not $RoutingMode) { $RoutingMode = Read-Prompt "Routing mode (subdomain / path)" $defaultRouting }
-if (-not $WithWebsite) { $WithWebsite = Read-Prompt "Enable marketing website? (true / false)" $defaultWeb }
+if (-not $Domain) { $Domain = Read-Prompt "Domain (or ':80' for IP/LAN-only HTTP)" $defaultDomain }
+if (-not $RoutingMode) {
+    $RoutingMode = Read-Menu "URL Routing Mode" $defaultRoutingIdx @(
+        @{ Value = "subdomain"; Label = "Subdomain mode (*.domain.com: app., store., admin., api.)" },
+        @{ Value = "path";      Label = "Single-domain path mode (domain.com/app, /store, /admin)" }
+    )
+}
+if (-not $WithWebsite) {
+    $WithWebsite = Read-Menu "Marketing Website" $defaultWebIdx @(
+        @{ Value = "true";  Label = "Enabled (serve marketing website at root /)" },
+        @{ Value = "false"; Label = "Disabled (serve Customer Portal directly at root /)" }
+    )
+}
 if ($WithWebsite -eq "true" -and $Mode -eq "enterprise" -and -not $WebsiteUpstream) {
     $WebsiteUpstream = Read-Prompt "Marketing website upstream (e.g. https://site.example.com or web:80)" "web:80"
 }
@@ -237,4 +302,9 @@ if (-not $DryRun) {
     }
 }
 
-Write-Log "Copiet ($Mode) setup complete in $InstallDir!"
+Write-Host "`n╭──────────────────────────────────────────────────────────╮" -ForegroundColor Green
+Write-Host "│  ✔ Copiet ($Mode) is ready!" -ForegroundColor Green
+Write-Host "│  Install Dir: $InstallDir" -ForegroundColor Gray
+Write-Host "│  Routing:     $RoutingMode (website=$WithWebsite)" -ForegroundColor Gray
+Write-Host "│  Domain:      $Domain" -ForegroundColor Gray
+Write-Host "╰──────────────────────────────────────────────────────────╯" -ForegroundColor Green

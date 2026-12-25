@@ -75,9 +75,120 @@ EOF
     esac
 done
 
-log() { printf "\033[1;34m[copiet]\033[0m %s\n" "$1"; }
-warn() { printf "\033[1;33m[warn]\033[0m %s\n" "$1" >&2; }
-err() { printf "\033[1;31m[error]\033[0m %s\n" "$1" >&2; }
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    C_RESET=$'\033[0m'
+    C_BOLD=$'\033[1m'
+    C_DIM=$'\033[2m'
+    C_BLUE=$'\033[1;34m'
+    C_CYAN=$'\033[1;36m'
+    C_GREEN=$'\033[1;32m'
+    C_YELLOW=$'\033[1;33m'
+    C_RED=$'\033[1;31m'
+else
+    C_RESET=""; C_BOLD=""; C_DIM=""; C_BLUE=""; C_CYAN=""; C_GREEN=""; C_YELLOW=""; C_RED=""
+fi
+
+log()  { printf "%s[copiet]%s %s\n" "${C_BLUE}" "${C_RESET}" "$1"; }
+ok()   { printf "%s[  ok  ]%s %s\n" "${C_GREEN}" "${C_RESET}" "$1"; }
+warn() { printf "%s[ warn ]%s %s\n" "${C_YELLOW}" "${C_RESET}" "$1" >&2; }
+err()  { printf "%s[error ]%s %s\n" "${C_RED}" "${C_RESET}" "$1" >&2; }
+step() { printf "\n%s==> [%s] %s%s\n" "${C_CYAN}" "$1" "$2" "${C_RESET}"; }
+
+print_banner() {
+    printf "\n%s╭──────────────────────────────────────────────────────────╮%s\n" "${C_CYAN}" "${C_RESET}"
+    printf "%s│%s  %sCopiet CLI%s  %s— Server Setup & Deployment%s                %s│%s\n" \
+        "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${C_RESET}" "${C_DIM}" "${C_RESET}" "${C_CYAN}" "${C_RESET}"
+    printf "%s│%s  %sTarget:%s %-47s%s│%s\n" \
+        "${C_CYAN}" "${C_RESET}" "${C_DIM}" "${C_RESET}" "${OS_TYPE} -> ${INSTALL_DIR}" "${C_CYAN}" "${C_RESET}"
+    printf "%s╰──────────────────────────────────────────────────────────╯%s\n" "${C_CYAN}" "${C_RESET}"
+}
+
+run_with_spinner() {
+    local msg="$1"
+    shift
+    if [[ ! -t 1 || -n "${NO_COLOR:-}" ]]; then
+        log "${msg}..."
+        "$@"
+        return $?
+    fi
+    local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+    "$@" >/tmp/copiet_spin_out.$$ 2>&1 &
+    local pid=$!
+    local idx=0
+    while kill -0 "${pid}" 2>/dev/null; do
+        printf "\r  %s%s%s %s" "${C_CYAN}" "${frames[$idx]}" "${C_RESET}" "${msg}"
+        idx=$(( (idx + 1) % ${#frames[@]} ))
+        sleep 0.08
+    done
+    local rc=0
+    wait "${pid}" || rc=$?
+    if [[ "${rc}" -eq 0 ]]; then
+        printf "\r  %s✔%s %s\n" "${C_GREEN}" "${C_RESET}" "${msg}"
+    else
+        printf "\r  %s✖%s %s\n" "${C_RED}" "${C_RESET}" "${msg}"
+        cat /tmp/copiet_spin_out.$$ >&2 || true
+    fi
+    rm -f /tmp/copiet_spin_out.$$
+    return "${rc}"
+}
+
+# select_menu "Title" default_index "opt1_value|opt1_label" "opt2_value|opt2_label" ...
+# Supports Up/Down arrow keys + Enter, or 1-9 number keys
+select_menu() {
+    local title="$1"
+    local default_idx="$2"
+    shift 2
+    local options=("$@")
+    local count="${#options[@]}"
+
+    if [[ "${AUTO_YES}" == "true" || ! -r /dev/tty ]]; then
+        echo "${options[$((default_idx - 1))]%%|*}"
+        return 0
+    fi
+
+    local selected=$((default_idx - 1))
+    printf "\n%s? %s%s %s(Use ↑/↓ arrows, Enter to confirm)%s\n" "${C_CYAN}" "${C_RESET}${C_BOLD}" "${title}" "${C_DIM}" "${C_RESET}" > /dev/tty
+
+    local render_menu
+    render_menu() {
+        local idx=0
+        for item in "${options[@]}"; do
+            local label="${item#*|}"
+            if [[ "$idx" -eq "$selected" ]]; then
+                printf "  %s❯ %s%s\n" "${C_CYAN}" "${C_BOLD}${label}${C_RESET}" "" > /dev/tty
+            else
+                printf "    %s%s%s\n" "${C_DIM}" "${label}" "${C_RESET}" > /dev/tty
+            fi
+            idx=$((idx + 1))
+        done
+    }
+
+    render_menu
+    local key="" rest=""
+    while true; do
+        IFS= read -rsn1 key < /dev/tty || break
+        if [[ "${key}" == $'\x1b' ]]; then
+            IFS= read -rsn2 -t 0.1 rest < /dev/tty || true
+            case "${rest}" in
+                "[A") selected=$(( (selected - 1 + count) % count )) ;;
+                "[B") selected=$(( (selected + 1) % count )) ;;
+            esac
+        elif [[ "${key}" == "" || "${key}" == $'\n' || "${key}" == $'\r' ]]; then
+            break
+        elif [[ "${key}" =~ ^[1-9]$ ]] && [[ "${key}" -le "${count}" ]]; then
+            selected=$((key - 1))
+            printf "\033[%dA" "${count}" > /dev/tty
+            render_menu
+            break
+        else
+            continue
+        fi
+        printf "\033[%dA" "${count}" > /dev/tty
+        render_menu
+    done
+
+    echo "${options[${selected}]%%|*}"
+}
 
 prompt_input() {
     local prompt_text="$1"
@@ -329,11 +440,15 @@ fetch_file() {
 }
 
 main() {
-    log "Copiet Installer (${OS_TYPE}) -> ${INSTALL_DIR}"
+    print_banner
+    step "1/5" "Checking system prerequisites (${OS_TYPE})"
     ensure_prerequisites
 
+    step "2/5" "Selecting deployment mode & license"
     if [[ -z "${MODE}" ]]; then
-        MODE="$(prompt_input "Select mode (cloud / enterprise)" "enterprise")"
+        MODE="$(select_menu "Deployment Mode" 1 \
+            "enterprise|Copiet Enterprise (Self-hosted single store + license key)" \
+            "cloud|Copiet Cloud (Multi-tenant SaaS + Super Admin)")"
     fi
     MODE="$(echo "${MODE}" | tr '[:upper:]' '[:lower:]')"
     if [[ "${MODE}" != "cloud" && "${MODE}" != "enterprise" ]]; then
@@ -353,30 +468,36 @@ main() {
         verify_enterprise_license "${LICENSE_KEY}" "${PRIMARY_URL}"
     fi
 
+    step "3/5" "Configuring domain, routing & marketing website"
     local default_domain=":80"
-    local default_routing="path"
-    local default_website="false"
+    local default_routing_idx=2
+    local default_website_idx=2
     if [[ "${MODE}" == "cloud" ]]; then
         default_domain="copiet.innoveloper.com"
-        default_routing="subdomain"
-        default_website="true"
+        default_routing_idx=1
+        default_website_idx=1
     fi
 
     if [[ -z "${DOMAIN}" ]]; then
         DOMAIN="$(prompt_input "Domain (or ':80' for IP/LAN-only HTTP)" "${default_domain}")"
     fi
     if [[ -z "${ROUTING_MODE}" ]]; then
-        ROUTING_MODE="$(prompt_input "Routing mode (subdomain / path)" "${default_routing}")"
+        ROUTING_MODE="$(select_menu "URL Routing Mode" "${default_routing_idx}" \
+            "subdomain|Subdomain mode (*.domain.com: app., store., admin., api.)" \
+            "path|Single-domain path mode (domain.com/app, /store, /admin)")"
     fi
     if [[ -z "${WITH_WEBSITE}" ]]; then
-        WITH_WEBSITE="$(prompt_input "Enable marketing website? (true / false)" "${default_website}")"
+        WITH_WEBSITE="$(select_menu "Marketing Website" "${default_website_idx}" \
+            "true|Enabled (serve marketing website at root /)" \
+            "false|Disabled (serve Customer Portal directly at root /)")"
     fi
     if [[ "${WITH_WEBSITE}" == "true" && "${MODE}" == "enterprise" && -z "${WEBSITE_UPSTREAM}" ]]; then
-        WEBSITE_UPSTREAM="$(prompt_input "Marketing website upstream (e.g. https://site.example.com or container:80)" "web:80")"
+        WEBSITE_UPSTREAM="$(prompt_input "Marketing website upstream (e.g. https://site.example.com or web:80)" "web:80")"
     fi
 
     check_dns_and_firewall "${DOMAIN}"
 
+    step "4/5" "Checking ports & reverse proxy (Caddy)"
     local host_caddy_present="false"
     if detect_host_caddy; then
         host_caddy_present="true"
@@ -533,14 +654,13 @@ EOF
     fi
 
     if [[ "${DRY_RUN}" == "false" ]]; then
+        step "5/5" "Pulling images & starting Copiet stack"
         local compose_args=(--env-file "${env_file}" -f "${INSTALL_DIR}/docker-compose.yaml")
         [[ -f "${INSTALL_DIR}/docker-compose.override.yml" ]] && compose_args+=(-f "${INSTALL_DIR}/docker-compose.override.yml")
         [[ "${AUTO_BACKUP}" == "true" ]] && compose_args+=(--profile auto-backup)
 
-        log "Pulling Copiet Docker images..."
-        docker compose "${compose_args[@]}" pull
-        log "Starting Copiet services..."
-        docker compose "${compose_args[@]}" up -d
+        run_with_spinner "Pulling Copiet Docker images" docker compose "${compose_args[@]}" pull
+        run_with_spinner "Starting Copiet services" docker compose "${compose_args[@]}" up -d
 
         if [[ -w /usr/local/bin || -n "${SUDO}" ]]; then
             ${SUDO} tee /usr/local/bin/copiet >/dev/null <<EOF
@@ -561,7 +681,13 @@ EOF
         fi
     fi
 
-    log "Copiet (${MODE}) setup complete in ${INSTALL_DIR}!"
+    printf "\n%s╭──────────────────────────────────────────────────────────╮%s\n" "${C_GREEN}" "${C_RESET}"
+    printf "%s│%s  %s✔ Copiet (%s) is ready!%s\n" "${C_GREEN}" "${C_RESET}" "${C_GREEN}${C_BOLD}" "${MODE}" "${C_RESET}"
+    printf "%s│%s  %sInstall Dir:%s %s\n" "${C_GREEN}" "${C_RESET}" "${C_DIM}" "${C_RESET}" "${INSTALL_DIR}"
+    printf "%s│%s  %sRouting:%s     %s (website=%s)\n" "${C_GREEN}" "${C_RESET}" "${C_DIM}" "${C_RESET}" "${ROUTING_MODE}" "${WITH_WEBSITE}"
+    printf "%s│%s  %sDomain:%s      %s\n" "${C_GREEN}" "${C_RESET}" "${C_DIM}" "${C_RESET}" "${DOMAIN}"
+    printf "%s│%s  %sCommands:%s    copiet status | logs | upgrade | backup\n" "${C_GREEN}" "${C_RESET}" "${C_DIM}" "${C_RESET}"
+    printf "%s╰──────────────────────────────────────────────────────────╯%s\n" "${C_GREEN}" "${C_RESET}"
 }
 
 main "$@"
