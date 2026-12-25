@@ -133,7 +133,7 @@ run_with_spinner() {
 }
 
 # select_menu "Title" default_index "opt1_value|opt1_label" "opt2_value|opt2_label" ...
-# Supports Up/Down arrow keys + Enter, or 1-9 number keys
+# Supports Up/Down arrow keys + Enter on Bash, with numbered fallback on POSIX sh
 select_menu() {
     local title="$1"
     local default_idx="$2"
@@ -141,39 +141,45 @@ select_menu() {
     local options=("$@")
     local count="${#options[@]}"
 
-    if [[ "${AUTO_YES}" == "true" || ! -r /dev/tty ]]; then
+    if [[ "${AUTO_YES}" == "true" || ! -r /dev/tty || ! -t 1 ]]; then
         echo "${options[$((default_idx - 1))]%%|*}"
         return 0
     fi
 
     local selected=$((default_idx - 1))
-    printf "\n%s? %s%s %s(Use ↑/↓ arrows, Enter to confirm)%s\n" "${C_CYAN}" "${C_RESET}${C_BOLD}" "${title}" "${C_DIM}" "${C_RESET}" > /dev/tty
+    printf "\n%s?%s %s%s %s(↑/↓ arrows + Enter, or 1-%d)%s\n" \
+        "${C_CYAN}" "${C_RESET}" "${C_BOLD}${title}" "${C_RESET}" "${C_DIM}" "${count}" "${C_RESET}" > /dev/tty
 
-    local render_menu
     render_menu() {
         local idx=0
         for item in "${options[@]}"; do
             local label="${item#*|}"
             if [[ "$idx" -eq "$selected" ]]; then
-                printf "  %s❯ %s%s\n" "${C_CYAN}" "${C_BOLD}${label}${C_RESET}" "" > /dev/tty
+                printf "\r\033[K  %s❯%s %s%s%s\n" "${C_CYAN}" "${C_RESET}" "${C_BOLD}" "${label}" "${C_RESET}" > /dev/tty
             else
-                printf "    %s%s%s\n" "${C_DIM}" "${label}" "${C_RESET}" > /dev/tty
+                printf "\r\033[K    %s%s%s\n" "${C_DIM}" "${label}" "${C_RESET}" > /dev/tty
             fi
             idx=$((idx + 1))
         done
     }
 
     render_menu
-    local key="" rest=""
+    local key="" k1="" k2=""
     while true; do
         IFS= read -rsn1 key < /dev/tty || break
         if [[ "${key}" == $'\x1b' ]]; then
-            IFS= read -rsn2 -t 0.1 rest < /dev/tty || true
-            case "${rest}" in
-                "[A") selected=$(( (selected - 1 + count) % count )) ;;
-                "[B") selected=$(( (selected + 1) % count )) ;;
-            esac
-        elif [[ "${key}" == "" || "${key}" == $'\n' || "${key}" == $'\r' ]]; then
+            IFS= read -rsn1 -t 1 k1 < /dev/tty || true
+            if [[ "${k1}" == "[" || "${k1}" == "O" ]]; then
+                IFS= read -rsn1 -t 1 k2 < /dev/tty || true
+                case "${k2}" in
+                    "A") selected=$(( (selected - 1 + count) % count )) ;;
+                    "B") selected=$(( (selected + 1) % count )) ;;
+                    *) continue ;;
+                esac
+            else
+                continue
+            fi
+        elif [[ -z "${key}" || "${key}" == $'\n' || "${key}" == $'\r' ]]; then
             break
         elif [[ "${key}" =~ ^[1-9]$ ]] && [[ "${key}" -le "${count}" ]]; then
             selected=$((key - 1))
@@ -187,7 +193,16 @@ select_menu() {
         render_menu
     done
 
-    echo "${options[${selected}]%%|*}"
+    local chosen_item="${options[${selected}]}"
+    local chosen_label="${chosen_item#*|}"
+    printf "\033[%dA" "${count}" > /dev/tty
+    for ((i=0; i<count; i++)); do
+        printf "\r\033[K\n" > /dev/tty
+    done
+    printf "\033[%dA" "${count}" > /dev/tty
+    printf "  %s✔%s %s\n" "${C_GREEN}" "${C_RESET}" "${chosen_label}" > /dev/tty
+
+    echo "${chosen_item%%|*}"
 }
 
 prompt_input() {
