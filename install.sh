@@ -141,7 +141,7 @@ select_menu() {
     local options=("$@")
     local count="${#options[@]}"
 
-    if [[ "${AUTO_YES}" == "true" || ! -r /dev/tty || ! -t 1 ]]; then
+    if [[ "${AUTO_YES}" == "true" || ! -r /dev/tty || ! -t 2 ]]; then
         echo "${options[$((default_idx - 1))]%%|*}"
         return 0
     fi
@@ -392,13 +392,13 @@ verify_enterprise_license() {
         -H "Content-Type: application/json" \
         -d "{\"licenseKey\":\"${key}\",\"hardwareFingerprint\":\"${fp}\"}" || echo "000")"
     if [[ "${http_code}" =~ ^2[0-9][0-9]$ ]]; then
-        log "Enterprise license verified successfully."
+        ok "Enterprise license verified successfully."
         rm -f "${resp_file}"
         return 0
     else
         err "License verification failed (HTTP ${http_code}): $(cat "${resp_file}" 2>/dev/null || true)"
         rm -f "${resp_file}"
-        exit 1
+        return 1
     fi
 }
 
@@ -472,15 +472,33 @@ main() {
     fi
 
     if [[ "${MODE}" == "enterprise" ]]; then
-        if [[ -z "${LICENSE_KEY}" ]]; then
-            LICENSE_KEY="$(prompt_input "Enter Enterprise License Key (e.g. COPIET-ENT-...)" "")"
-        fi
-        if [[ -z "${LICENSE_KEY}" ]]; then
-            err "Enterprise license key is required."
-            exit 1
-        fi
-        PRIMARY_URL="$(prompt_input "Primary Cloud URL for license sync" "${PRIMARY_URL}")"
-        verify_enterprise_license "${LICENSE_KEY}" "${PRIMARY_URL}"
+        while true; do
+            if [[ -z "${LICENSE_KEY}" ]]; then
+                LICENSE_KEY="$(prompt_input "Enter Enterprise License Key (e.g. COPIET-ENT-...)" "")"
+            fi
+            if [[ -z "${LICENSE_KEY}" ]]; then
+                err "Enterprise license key is required."
+                if [[ "${AUTO_YES}" == "true" ]]; then exit 1; fi
+                continue
+            fi
+            PRIMARY_URL="$(prompt_input "Primary Cloud URL for license sync" "${PRIMARY_URL}")"
+            if verify_enterprise_license "${LICENSE_KEY}" "${PRIMARY_URL}"; then
+                break
+            fi
+            if [[ "${AUTO_YES}" == "true" ]]; then
+                exit 1
+            fi
+            local retry_action
+            retry_action="$(select_menu "License verification failed. How would you like to proceed?" 1 \
+                "retry|Re-enter license key / Primary URL" \
+                "skip|Continue without pre-flight check (verify on first boot)" \
+                "abort|Abort installation")"
+            case "${retry_action}" in
+                retry) LICENSE_KEY="" ;;
+                skip) break ;;
+                abort) exit 1 ;;
+            esac
+        done
     fi
 
     step "3/5" "Configuring domain, routing & marketing website"
