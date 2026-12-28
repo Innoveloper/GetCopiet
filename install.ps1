@@ -188,11 +188,11 @@ $hostCaddyPresent = ($null -ne (Get-Service -Name "caddy" -ErrorAction SilentlyC
 $httpPort     = if ($hostCaddyPresent) { 80 } else { Resolve-FreePort "HTTP" 80 }
 $httpsPort    = if ($hostCaddyPresent) { 443 } else { Resolve-FreePort "HTTPS" 443 }
 $serverPort   = Resolve-FreePort "API Server" 7001
-$webPort      = Resolve-FreePort "Customer Web" 7000
-$storeWebPort = Resolve-FreePort "Store Web" 7003
+$webPort      = Resolve-FreePort "Customer Web" 7101
+$storeWebPort = Resolve-FreePort "Store Web" 7102
 $waPort       = Resolve-FreePort "WhatsApp Daemon" 7002
-$adminWebPort = Resolve-FreePort "Admin Web" 7004
-$websitePort  = Resolve-FreePort "Marketing Website" 7005
+$adminWebPort = Resolve-FreePort "Admin Web" 7103
+$websitePort  = Resolve-FreePort "Marketing Website" 7201
 
 New-Item -ItemType Directory -Force -Path $InstallDir, "$InstallDir\deploy\caddy", "$InstallDir\scripts" | Out-Null
 

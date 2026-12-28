@@ -90,7 +90,7 @@ services:
       server:
         condition: service_healthy
     ports:
-      - "${COPIET_WEB_BIND_HOST:-127.0.0.1}:${COPIET_WEB_PORT:-7000}:80"
+      - "${COPIET_WEB_BIND_HOST:-127.0.0.1}:${COPIET_WEB_PORT:-7101}:80"
     networks:
       - copietNetwork
 
@@ -105,7 +105,7 @@ services:
       server:
         condition: service_healthy
     ports:
-      - "${COPIET_STORE_WEB_BIND_HOST:-127.0.0.1}:${COPIET_STORE_WEB_PORT:-7003}:80"
+      - "${COPIET_STORE_WEB_BIND_HOST:-127.0.0.1}:${COPIET_STORE_WEB_PORT:-7102}:80"
     networks:
       - copietNetwork
 

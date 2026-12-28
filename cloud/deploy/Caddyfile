@@ -25,7 +25,7 @@ https:// {
     }
     import common_api
     redir /store /store/ 301
-    handle /store/* {
+    handle_path /store/* {
         reverse_proxy webStore:80
     }
     handle {

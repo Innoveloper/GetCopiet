@@ -7,7 +7,7 @@ services:
       - path: .env
         required: false
     ports:
-      - "${COPIET_DB_PORT:-5432}:5432"
+      - "${COPIET_DB_PORT:-7432}:5432"
     volumes:
       - copietDbVolumes:/var/lib/postgresql/data
     healthcheck:
@@ -80,7 +80,7 @@ services:
       retries: 3
       start_period: 10s
     ports:
-      - "${COPIET_WEB_PORT:-7000}:80"
+      - "${COPIET_WEB_PORT:-7101}:80"
     networks:
       - copietNetwork
 
@@ -98,7 +98,7 @@ services:
       retries: 3
       start_period: 10s
     ports:
-      - "${COPIET_STORE_WEB_PORT:-7003}:80"
+      - "${COPIET_STORE_WEB_PORT:-7102}:80"
     networks:
       - copietNetwork
 
@@ -116,7 +116,7 @@ services:
       retries: 3
       start_period: 10s
     ports:
-      - "${COPIET_ADMIN_WEB_PORT:-7004}:80"
+      - "${COPIET_ADMIN_WEB_PORT:-7103}:80"
     networks:
       - copietNetwork
 
@@ -131,7 +131,7 @@ services:
       retries: 3
       start_period: 10s
     ports:
-      - "${COPIET_WEBSITE_PORT:-7005}:80"
+      - "${COPIET_WEBSITE_PORT:-7201}:80"
     networks:
       - copietNetwork
 

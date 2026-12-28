@@ -544,11 +544,11 @@ main() {
     fi
     local server_port web_port store_web_port whatsapp_port admin_web_port website_port
     server_port="$(resolve_port "API Server" 7001)"
-    web_port="$(resolve_port "Customer Web" 7000)"
-    store_web_port="$(resolve_port "Store Web" 7003)"
+    web_port="$(resolve_port "Customer Web" 7101)"
+    store_web_port="$(resolve_port "Store Web" 7102)"
     whatsapp_port="$(resolve_port "WhatsApp Daemon" 7002)"
-    admin_web_port="$(resolve_port "Admin Web" 7004)"
-    website_port="$(resolve_port "Marketing Website" 7005)"
+    admin_web_port="$(resolve_port "Admin Web" 7103)"
+    website_port="$(resolve_port "Marketing Website" 7201)"
 
     mkdir -p "${INSTALL_DIR}"
     if [[ "${DRY_RUN}" == "false" ]]; then
@@ -672,7 +672,7 @@ ${DOMAIN} {
     handle /uploads/* { reverse_proxy 127.0.0.1:${server_port} }
     handle /webhook/* { reverse_proxy 127.0.0.1:${server_port} }
     redir /store /store/ 301
-    handle /store/* { reverse_proxy 127.0.0.1:${store_web_port} }
+    handle_path /store/* { reverse_proxy 127.0.0.1:${store_web_port} }
     handle { reverse_proxy 127.0.0.1:${web_port} }
 }
 EOF
